@@ -464,6 +464,7 @@ const state = {
   rect: null,
   global: null,
   local: null,
+  localView: null,
   hot: null,
   edges: null
 };
@@ -583,6 +584,17 @@ function buildEdges(rect) {
   return edges;
 }
 
+const LOCAL_MAX = 6400;
+const localSeed = new Float32Array(LOCAL_MAX * 4);
+for (let i = 0; i < LOCAL_MAX; i += 1) {
+  const a = hash01(i, 21) * Math.PI * 2;
+  localSeed[i * 4] = Math.cos(a);
+  localSeed[i * 4 + 1] = Math.sin(a);
+  localSeed[i * 4 + 2] = Math.sqrt(hash01(21, i));
+  const h = hash01(i, 4);
+  localSeed[i * 4 + 3] = h > 0.96 ? 0.9 : 0.2 + h * 0.4;
+}
+
 function around(lon, lat, east, north) {
   const cl = Math.cos(lat);
   const sl = Math.sin(lat);
@@ -610,21 +622,9 @@ function rebuild(aimNow) {
   state.rect = rect;
   const hot = scatter(rect, 3800, state.base ^ (state.prefix * 97));
   state.hot = pack(hot);
-  const box = angularBox(rect);
-  state.box = box;
-  if (box.span < 2.2) {
-    const pts = [];
-    const radius = Math.max(box.span * 1.15, 0.028);
-    for (let i = 0; i < 5200; i += 1) {
-      const a = hash01(i, 21) * Math.PI * 2;
-      const r = Math.sqrt(hash01(21, i)) * radius;
-      const h = hash01(i, 4);
-      pts.push([...around(box.clon, box.clat, Math.cos(a) * r, Math.sin(a) * r), h > 0.96 ? 0.9 : 0.2 + h * 0.4]);
-    }
-    state.local = pack(pts);
-  } else {
-    state.local = null;
-  }
+  state.box = angularBox(rect);
+  state.local = state.box.span < 2.2 ? new Float32Array(LOCAL_MAX * 4) : null;
+  state.localView = null;
   state.edges = rect.w >= ORDER || rect.h >= ORDER ? [] : buildEdges(rect);
   updateCamera();
   paintFacts();
@@ -704,12 +704,57 @@ function project(q, x, y, z, camZ, focal, cx, cy, R) {
   return { x: cx + p[0] * k * R, y: cy - p[1] * k * R, z: p[2], k };
 }
 
-function drawPoints(data, q, style, camZ, focal, cx, cy, R, limbZ, core, gain = 1) {
+function coverAngle(camZ, fitR, screen) {
+  const k = screen / Math.max(40, fitR);
+  let lo = 0.02;
+  let hi = 1.35;
+  for (let i = 0; i < 12; i += 1) {
+    const mid = (lo + hi) / 2;
+    const reach = Math.sin(mid) * FOCAL / (camZ - Math.cos(mid));
+    if (reach < k) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function localCount(camZ) {
+  const closeness = CAM_FIT / camZ;
+  return Math.round(Math.min(LOCAL_MAX, Math.max(280, 420 * closeness ** 3)));
+}
+
+function placeLocal(camZ, fitR, w, h, cx, cy) {
+  if (!state.local || !state.box) {
+    state.localView = null;
+    return;
+  }
+  const screen = Math.max(
+    Math.hypot(cx, cy),
+    Math.hypot(w - cx, cy),
+    Math.hypot(cx, h - cy),
+    Math.hypot(w - cx, h - cy)
+  );
+  const ang = coverAngle(camZ, fitR, screen);
+  const count = localCount(camZ);
+  const { clon, clat } = state.box;
+  const data = state.local;
+  for (let i = 0; i < count; i += 1) {
+    const o = i * 4;
+    const r = localSeed[o + 2] * ang;
+    const p = around(clon, clat, localSeed[o] * r, localSeed[o + 1] * r);
+    data[o] = p[0];
+    data[o + 1] = p[1];
+    data[o + 2] = p[2];
+    data[o + 3] = localSeed[o + 3];
+  }
+  state.localView = data.subarray(0, count * 4);
+}
+
+function drawPoints(data, q, style, camZ, focal, cx, cy, R, limbZ, core, gain = 1, lockSize = false) {
   if (!data) return;
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   const depth = Math.max(0.05, 1 - limbZ);
-  const grow = Math.min(2.6, Math.max(0.75, Math.sqrt((focal / Math.max(0.045, camZ - 1)) / 1.35)));
+  const grow = lockSize ? 1 : Math.min(2.6, Math.max(0.75, Math.sqrt((focal / Math.max(0.045, camZ - 1)) / 1.35)));
   const n = data.length / 4;
   for (let i = 0; i < n; i += 1) {
     const o = i * 4;
@@ -812,8 +857,9 @@ function frame() {
   ctx.fill();
 
   const q = state.q;
+  placeLocal(camZ, fitR, w, h, cx, cy);
   drawPoints(state.global, q, (bri, alpha) => `rgba(186, 214, 222, ${alpha})`, camZ, FOCAL, cx, cy, fitR, limbZ, false);
-  drawPoints(state.local, q, (bri, alpha) => `rgba(206, 226, 230, ${alpha})`, camZ, FOCAL, cx, cy, fitR, limbZ, false, 1.15);
+  drawPoints(state.localView, q, (bri, alpha) => `rgba(206, 226, 230, ${alpha})`, camZ, FOCAL, cx, cy, fitR, limbZ, false, 1.05, true);
   drawPoints(state.hot, q, (bri, alpha) => bri > 0.8
     ? `rgba(255, 236, 206, ${alpha})`
     : `rgba(255, 176, 40, ${alpha})`, camZ, FOCAL, cx, cy, fitR, limbZ, true);
