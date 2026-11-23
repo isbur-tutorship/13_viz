@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ночная сеть — объём подсети</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..700&family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07080a;
+    --ink: #f3efe4;
+    --muted: #b7b0a1;
+    --faint: #8a8478;
+    --line: rgba(243, 239, 228, 0.14);
+    --amber: #f0a202;
+    --amber-2: #ffd489;
+    --on-amber: #1c1303;
+    --serif: "Fraunces", Palatino, Georgia, serif;
+    --sans: "Outfit", "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    color: var(--ink);
+    font-family: var(--sans);
+    background:
+      radial-gradient(900px 500px at 50% 42%, rgba(28, 42, 48, 0.45), transparent 62%),
+      var(--bg);
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+    z-index: 0;
+  }
+  canvas.dragging { cursor: grabbing; }
+  .top {
+    position: fixed;
+    z-index: 2;
+    top: 22px;
+    left: 22px;
+    right: 22px;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: flex-start;
+    pointer-events: none;
+  }
+  .top a, .dock, .dock * { pointer-events: auto; }
+  .kicker, .back {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--amber-2);
+  }
+  .back { color: var(--muted); text-decoration: none; white-space: nowrap; }
+  .back:hover { color: var(--ink); }
+  h1 {
+    margin: 6px 0 0;
+    font-family: var(--serif);
+    font-weight: 560;
+    font-size: clamp(32px, 4vw, 52px);
+    letter-spacing: -0.03em;
+    line-height: 0.95;
+  }
+  .lede {
+    max-width: 46ch;
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .legend {
+    display: flex;
+    gap: 14px;
+    margin-top: 10px;
+    color: var(--faint);
+    font-size: 13px;
+  }
+  .swatch {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    vertical-align: 1px;
+  }
+  .swatch.cold { background: #b7d0d6; }
+  .swatch.hot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .dock {
+    position: fixed;
+    z-index: 2;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    width: min(980px, calc(100% - 20px));
+    display: grid;
+    grid-template-columns: auto minmax(180px, 1fr) minmax(220px, 280px);
+    gap: 8px 18px;
+    align-items: center;
+    padding: 12px 14px 12px 16px;
+    border-radius: 18px;
+    background: rgba(10, 12, 11, 0.82);
+    box-shadow: inset 0 0 0 1px var(--line), 0 18px 50px rgba(0, 0, 0, 0.35);
+  }
+  .readout { display: flex; align-items: baseline; }
+  .slash, .prefix-input {
+    font-family: var(--serif);
+    font-weight: 560;
+    font-size: 64px;
+    line-height: 0.8;
+    letter-spacing: -0.04em;
+    background: transparent;
+    color: var(--ink);
+    border: 0;
+    padding: 0;
+  }
+  .slash { color: var(--amber); }
+  .prefix-input { width: 2.2ch; }
+  .prefix-input:focus { outline: none; }
+  .prefix-input:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; border-radius: 6px; }
+  .prefix-input::-webkit-outer-spin-button,
+  .prefix-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .prefix-input { -moz-appearance: textfield; appearance: textfield; }
+  .range {
+    --p: 50%;
+    width: 100%;
+    margin: 0;
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    cursor: pointer;
+  }
+  .range:focus { outline: none; }
+  .range:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
+  .range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--amber) var(--p), rgba(243,239,228,0.16) var(--p));
+  }
+  .range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    margin-top: -7px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 3px solid var(--amber);
+  }
+  .range::-moz-range-track { height: 4px; border: 0; border-radius: 99px; background: rgba(243,239,228,0.16); }
+  .range::-moz-range-progress { height: 4px; border-radius: 99px; background: var(--amber); }
+  .range::-moz-range-thumb { width: 12px; height: 12px; border: 3px solid var(--amber); border-radius: 50%; background: var(--ink); }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  button, .ip-input { font: inherit; }
+  .preset, .aim {
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .preset {
+    padding: 6px 9px;
+    color: var(--muted);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .preset[aria-pressed="true"], .aim {
+    background: var(--amber);
+    color: var(--on-amber);
+    box-shadow: none;
+  }
+  .aim { padding: 8px 12px; font-weight: 500; }
+  .preset:focus-visible, .aim:focus-visible, .ip-input:focus-visible {
+    outline: 2px solid var(--amber-2);
+    outline-offset: 2px;
+  }
+  .facts { min-width: 0; }
+  .ip-row { display: flex; align-items: center; gap: 8px; }
+  .ip-row span, .meta, .ends {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--faint);
+  }
+  .ip-input {
+    width: 9.5ch;
+    padding: 4px 0;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+  }
+  .ip-input:focus { outline: none; border-bottom-color: var(--amber); }
+  .meta { margin: 6px 0 0; color: var(--muted); line-height: 1.45; }
+  .meta strong {
+    display: block;
+    color: var(--ink);
+    font-weight: 500;
+    font-size: 13px;
+  }
+  .hint {
+    position: fixed;
+    z-index: 2;
+    left: 22px;
+    bottom: 118px;
+    margin: 0;
+    color: var(--faint);
+    font-size: 13px;
+    transition: opacity 400ms ease;
+  }
+  .hint.gone { opacity: 0; }
+  @media (max-width: 800px) {
+    h1 { font-size: 34px; }
+    .lede, .legend { display: none; }
+    .dock {
+      grid-template-columns: auto 1fr;
+      width: calc(100% - 12px);
+      bottom: 8px;
+    }
+    .facts { grid-column: 1 / -1; }
+    .hint { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hint { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <header class="top">
+    <div>
+      <p class="kicker">IPv4 · объём адресного пространства</p>
+      <h1>Ночная сеть</h1>
+      <p class="lede">Все 2³² адреса уложены на шар так, чтобы соседние номера лежали рядом. Тёплое пятно — выбранная подсеть, его площадь и есть её доля во всей сети.</p>
+      <div class="legend">
+        <span><i class="swatch cold"></i>остальная сеть</span>
+        <span><i class="swatch hot"></i>этот блок</span>
+      </div>
+    </div>
+    <a class="back" href="index.html">К маске</a>
+  </header>
+  <p class="hint" id="hint">Тяните шар, чтобы повернуть</p>
+  <section class="dock" aria-label="Подсеть">
+    <label class="readout">
+      <span class="slash">/</span>
+      <input id="prefix" class="prefix-input" type="number" min="0" max="32" value="8" inputmode="numeric" aria-label="Длина префикса">
+    </label>
+    <div>
+      <input id="range" class="range" type="range" min="0" max="32" value="8" aria-label="Длина префикса, от 0 до 32">
+      <div class="presets" id="presets">
+        <button class="preset" type="button" data-prefix="8">/8</button>
+        <button class="preset" type="button" data-prefix="12">/12</button>
+        <button class="preset" type="button" data-prefix="16">/16</button>
+        <button class="preset" type="button" data-prefix="20">/20</button>
+        <button class="preset" type="button" data-prefix="24">/24</button>
+        <button class="preset" type="button" data-prefix="28">/28</button>
+        <button class="preset" type="button" data-prefix="32">/32</button>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="ip-row">
+        <span>сеть</span>
+        <input id="ip" class="ip-input" value="128.0.0.0" spellcheck="false" aria-label="Адрес сети" autocomplete="off">
+        <button class="aim" id="aim" type="button">К блоку</button>
+      </div>
+      <p class="meta" id="meta" aria-live="polite"></p>
+    </div>
+  </section>
+<script>
+const POW = Array.from({ length: 33 }, (_, i) => 2 ** i);
+const ORDER = 65536;
+
+function rotPoint(s, x, y, rx, ry) {
+  if (ry === 0) {
+    if (rx === 1) { x = s - 1 - x; y = s - 1 - y; }
+    return [y, x];
+  }
+  return [x, y];
+}
+
+function bitOf(d, b) {
+  return Math.floor(d / POW[b]) % 2;
+}
+
+function prefixRect(base, prefix) {
+  const free = 32 - prefix;
+  let minx = 0, miny = 0, maxx = 0, maxy = 0;
+  const d = base >>> 0;
+  for (let i = 0, s = 1; i < 16; i += 1, s *= 2) {
+    const v0s = i * 2 >= free ? [bitOf(d, i * 2)] : [0, 1];
+    const v1s = i * 2 + 1 >= free ? [bitOf(d, i * 2 + 1)] : [0, 1];
+    let nminx = Infinity, nminy = Infinity, nmaxx = -Infinity, nmaxy = -Infinity;
+    for (const v1 of v1s) {
+      for (const v0 of v0s) {
+        const rx = v1;
+        const ry = v0 ^ v1;
+        const corners = [[minx, miny], [minx, maxy], [maxx, miny], [maxx, maxy]];
+        for (const [x, y] of corners) {
+          let [nx, ny] = rotPoint(s, x, y, rx, ry);
+          nx += s * rx;
+          ny += s * ry;
+          if (nx < nminx) nminx = nx;
+          if (ny < nminy) nminy = ny;
+          if (nx > nmaxx) nmaxx = nx;
+          if (ny > nmaxy) nmaxy = ny;
+        }
+      }
+    }
+    minx = nminx;
+    miny = nminy;
+    maxx = nmaxx;
+    maxy = nmaxy;
+  }
+  return { minx, miny, maxx, maxy, w: maxx - minx + 1, h: maxy - miny + 1 };
+}
+
+function toLL(x, y) {
+  const u = x / ORDER;
+  const v = y / ORDER;
+  return [u * Math.PI * 2 - Math.PI, (v - 0.5) * Math.PI];
+}
+
+function toXYZ(lon, lat) {
+  const cl = Math.cos(lat);
+  return [cl * Math.sin(lon), Math.sin(lat), cl * Math.cos(lon)];
+}
+
+function qmul(a, b) {
+  return {
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+  };
+}
+
+function qnorm(a) {
+  const n = Math.hypot(a.w, a.x, a.y, a.z) || 1;
+  return { w: a.w / n, x: a.x / n, y: a.y / n, z: a.z / n };
+}
+
+function qrot(q, x, y, z) {
+  const ix = q.w * x + q.y * z - q.z * y;
+  const iy = q.w * y + q.z * x - q.x * z;
+  const iz = q.w * z + q.x * y - q.y * x;
+  const iw = -q.x * x - q.y * y - q.z * z;
+  return [
+    ix * q.w - iw * q.x - iy * q.z + iz * q.y,
+    iy * q.w - iw * q.y - iz * q.x + ix * q.z,
+    iz * q.w - iw * q.z - ix * q.y + iy * q.x
+  ];
+}
+
+function fromTo(vx, vy, vz) {
+  const n = Math.hypot(vx, vy, vz) || 1;
+  vx /= n;
+  vy /= n;
+  vz /= n;
+  const dot = Math.min(1, Math.max(-1, vz));
+  if (dot > 0.999999) return { w: 1, x: 0, y: 0, z: 0 };
+  if (dot < -0.999999) return { w: 0, x: 1, y: 0, z: 0 };
+  return qnorm({ w: 1 + dot, x: vy, y: -vx, z: 0 });
+}
+
+function slerp(a, b, t) {
+  let bw = b.w, bx = b.x, by = b.y, bz = b.z;
+  let d = a.w * bw + a.x * bx + a.y * by + a.z * bz;
+  if (d < 0) { d = -d; bw = -bw; bx = -bx; by = -by; bz = -bz; }
+  if (d > 0.9995) return qnorm({
+    w: a.w + (bw - a.w) * t,
+    x: a.x + (bx - a.x) * t,
+    y: a.y + (by - a.y) * t,
+    z: a.z + (bz - a.z) * t
+  });
+  const th = Math.acos(d);
+  const s = Math.sin(th);
+  const w1 = Math.sin((1 - t) * th) / s;
+  const w2 = Math.sin(t * th) / s;
+  return { w: a.w * w1 + bw * w2, x: a.x * w1 + bx * w2, y: a.y * w1 + by * w2, z: a.z * w1 + bz * w2 };
+}
+
+function hash01(x, y) {
+  let n = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) >>> 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function align(ip, prefix) {
+  if (prefix <= 0) return 0;
+  if (prefix >= 32) return ip >>> 0;
+  const shift = 32 - prefix;
+  return ((ip >>> shift) << shift) >>> 0;
+}
+
+function formatIP(n) {
+  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
+}
+
+function parseIP(text) {
+  const parts = text.trim().split(".");
+  if (parts.length !== 4) return null;
+  let n = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const v = Number(part);
+    if (v > 255) return null;
+    n = n * 256 + v;
+  }
+  return n >>> 0;
+}
+
+function maskOf(prefix) {
+  if (prefix <= 0) return 0;
+  const shift = 32 - prefix;
+  return (0xffffffff << shift) >>> 0;
+}
+
+function plural(n, one, few, many) {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return one;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return few;
+  return many;
+}
+
+function hostCount(prefix) {
+  return prefix <= 0 ? 4294967296 : POW[32 - prefix];
+}
+
+const canvas = document.getElementById("sky");
+const ctx = canvas.getContext("2d", { alpha: false });
+const prefixInput = document.getElementById("prefix");
+const rangeInput = document.getElementById("range");
+const ipInput = document.getElementById("ip");
+const metaEl = document.getElementById("meta");
+const hint = document.getElementById("hint");
+const dock = document.querySelector(".dock");
+
+const CAM_FIT = 3.4;
+const FOCAL = (CAM_FIT - 1 / CAM_FIT) / Math.sqrt(1 - 1 / (CAM_FIT * CAM_FIT));
+
+const state = {
+  prefix: 8,
+  base: align(0x80000000, 8),
+  q: { w: 1, x: 0, y: 0, z: 0 },
+  aim: null,
+  camZ: CAM_FIT,
+  camTarget: CAM_FIT,
+  fitR: 320,
+  boost: 1,
+  dragging: false,
+  velX: 0,
+  velY: 0,
+  rect: null,
+  global: null,
+  local: null,
+  hot: null,
+  edges: null
+};
+
+const sprite = document.createElement("canvas");
+sprite.width = sprite.height = 48;
+{
+  const g = sprite.getContext("2d");
+  const rad = g.createRadialGradient(24, 24, 0, 24, 24, 24);
+  rad.addColorStop(0, "rgba(255,248,230,1)");
+  rad.addColorStop(0.18, "rgba(255,214,140,0.95)");
+  rad.addColorStop(0.42, "rgba(240,162,2,0.28)");
+  rad.addColorStop(1, "rgba(240,162,2,0)");
+  g.fillStyle = rad;
+  g.fillRect(0, 0, 48, 48);
+}
+
+function pack(points) {
+  const data = new Float32Array(points.length * 4);
+  points.forEach((p, i) => {
+    data[i * 4] = p[0];
+    data[i * 4 + 1] = p[1];
+    data[i * 4 + 2] = p[2];
+    data[i * 4 + 3] = p[3];
+  });
+  return data;
+}
+
+function cellPoint(x, y, bri) {
+  const [lon, lat] = toLL(x, y);
+  const [px, py, pz] = toXYZ(lon, lat);
+  return [px, py, pz, bri];
+}
+
+function buildGlobal() {
+  const pts = [];
+  for (let i = 0; i < 8400; i += 1) {
+    const x = hash01(i, 3) * ORDER;
+    const y = hash01(3, i) * ORDER;
+    const h = hash01(i, 9);
+    const bri = h > 0.975 ? 0.95 : 0.15 + h * 0.45;
+    pts.push(cellPoint(x, y, bri));
+  }
+  state.global = pack(pts);
+}
+
+function angularBox(rect) {
+  const corners = [
+    toLL(rect.minx, rect.miny),
+    toLL(rect.maxx + 1, rect.miny),
+    toLL(rect.minx, rect.maxy + 1),
+    toLL(rect.maxx + 1, rect.maxy + 1)
+  ];
+  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  for (const [lon, lat] of corners) {
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+  const lonSpan = Math.max(0.012, maxLon - minLon);
+  const latSpan = Math.max(0.012, maxLat - minLat);
+  const span = Math.max(lonSpan, latSpan);
+  return {
+    minLon, maxLon, minLat, maxLat, lonSpan, latSpan,
+    clon: (minLon + maxLon) / 2,
+    clat: (minLat + maxLat) / 2,
+    span
+  };
+}
+
+function scatter(rect, target, salt) {
+  const pts = [];
+  const area = Math.max(1, rect.w * rect.h);
+  if (area <= target) {
+    for (let y = rect.miny; y <= rect.maxy; y += 1) {
+      for (let x = rect.minx; x <= rect.maxx; x += 1) {
+        pts.push(cellPoint(x + 0.5, y + 0.5, 0.45 + hash01(x + salt, y) * 0.55));
+      }
+    }
+    return pts;
+  }
+  const stride = Math.sqrt(area / target);
+  for (let y = rect.miny + stride * 0.5; y < rect.maxy + 1; y += stride) {
+    for (let x = rect.minx + stride * 0.5; x < rect.maxx + 1; x += stride) {
+      const jx = Math.min(rect.maxx + 0.999, Math.max(rect.minx, x + (hash01(x * 10 + salt, y) - 0.5) * stride * 0.85));
+      const jy = Math.min(rect.maxy + 0.999, Math.max(rect.miny, y + (hash01(y, x * 10 + salt) - 0.5) * stride * 0.85));
+      pts.push(cellPoint(jx, jy, 0.4 + hash01(jx, jy + salt) * 0.6));
+    }
+  }
+  return pts;
+}
+
+function buildEdges(rect) {
+  const edges = [];
+  const x0 = rect.minx;
+  const y0 = rect.miny;
+  const x1 = rect.maxx + 1;
+  const y1 = rect.maxy + 1;
+  const sides = [
+    [x0, y0, x1, y0, x0 === 0],
+    [x1, y0, x1, y1, x1 >= ORDER],
+    [x1, y1, x0, y1, y1 >= ORDER],
+    [x0, y1, x0, y0, y0 === 0]
+  ];
+  for (const [ax, ay, bx, by, border] of sides) {
+    if (border) continue;
+    const line = [];
+    const steps = 72;
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const [lon, lat] = toLL(ax + (bx - ax) * t, ay + (by - ay) * t);
+      line.push(toXYZ(lon, lat));
+    }
+    edges.push(line);
+  }
+  return edges;
+}
+
+function around(lon, lat, east, north) {
+  const cl = Math.cos(lat);
+  const sl = Math.sin(lat);
+  const rx = cl * Math.sin(lon);
+  const ry = sl;
+  const rz = cl * Math.cos(lon);
+  const ex = Math.cos(lon);
+  const ez = -Math.sin(lon);
+  const nx = -sl * Math.sin(lon);
+  const ny = cl;
+  const nz = -sl * Math.cos(lon);
+  const ang = Math.hypot(east, north);
+  if (ang < 1e-6) return [rx, ry, rz];
+  const c = Math.cos(ang);
+  const s = Math.sin(ang) / ang;
+  return [
+    rx * c + (east * ex + north * nx) * s,
+    ry * c + north * ny * s,
+    rz * c + (east * ez + north * nz) * s
+  ];
+}
+
+function rebuild(aimNow) {
+  const rect = prefixRect(state.base, state.prefix);
+  state.rect = rect;
+  const hot = scatter(rect, 3800, state.base ^ (state.prefix * 97));
+  state.hot = pack(hot);
+  const box = angularBox(rect);
+  state.box = box;
+  if (box.span < 2.2) {
+    const pts = [];
+    const radius = Math.max(box.span * 1.15, 0.028);
+    for (let i = 0; i < 5200; i += 1) {
+      const a = hash01(i, 21) * Math.PI * 2;
+      const r = Math.sqrt(hash01(21, i)) * radius;
+      const h = hash01(i, 4);
+      pts.push([...around(box.clon, box.clat, Math.cos(a) * r, Math.sin(a) * r), h > 0.96 ? 0.9 : 0.2 + h * 0.4]);
+    }
+    state.local = pack(pts);
+  } else {
+    state.local = null;
+  }
+  state.edges = rect.w >= ORDER || rect.h >= ORDER ? [] : buildEdges(rect);
+  updateCamera();
+  paintFacts();
+  if (aimNow) startAim();
+}
+
+function updateCamera() {
+  const span = Math.min(Math.PI, Math.max(state.box.span, 0.01));
+  const z = 1 + (span * FOCAL) / 1.15;
+  const baseZ = Math.min(CAM_FIT, Math.max(1.045, z));
+  state.camTarget = Math.min(5.6, Math.max(1.045, baseZ * state.boost));
+}
+
+function limbOf(camZ) {
+  const limbZ = 1 / camZ;
+  const xy = Math.sqrt(Math.max(0, 1 - limbZ * limbZ));
+  return { limbZ, radius: (xy * FOCAL) / (camZ - limbZ) };
+}
+
+function paintFacts() {
+  const count = hostCount(state.prefix);
+  const countLabel = count.toLocaleString("ru-RU");
+  const word = plural(count, "адрес", "адреса", "адресов");
+  const share = state.prefix === 0
+    ? "вся сеть IPv4"
+    : `1 / ${POW[state.prefix].toLocaleString("ru-RU")} сети`;
+  const last = state.prefix === 0 ? 0xffffffff : (state.base + count - 1) >>> 0;
+  const range = state.prefix === 32
+    ? formatIP(state.base)
+    : `${formatIP(state.base)} — ${formatIP(last)}`;
+  metaEl.innerHTML = `<strong>${countLabel} ${word} · ${share}</strong>${range} · маска ${formatIP(maskOf(state.prefix))}`;
+  ipInput.value = formatIP(state.base);
+  prefixInput.value = String(state.prefix);
+  rangeInput.value = String(state.prefix);
+  rangeInput.style.setProperty("--p", `${(state.prefix / 32) * 100}%`);
+  document.querySelectorAll(".preset").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.prefix === String(state.prefix) ? "true" : "false");
+  });
+  document.title = `/${state.prefix} · ${share}`;
+}
+
+function blockCenter() {
+  const rect = state.rect;
+  const [lon, lat] = toLL(rect.minx + rect.w / 2, rect.miny + rect.h / 2);
+  return toXYZ(lon, lat);
+}
+
+function startAim() {
+  const [x, y, z] = blockCenter();
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const target = fromTo(x, y, z);
+  if (motion) {
+    state.q = target;
+    state.aim = null;
+    return;
+  }
+  state.aim = { from: state.q, to: target, t0: performance.now(), dur: 720 };
+}
+
+function applyDrag(dx, dy) {
+  const rad = (state.camZ - 1) / (FOCAL * Math.max(80, state.fitR));
+  const yaw = { w: Math.cos(-dx * rad), x: 0, y: Math.sin(-dx * rad), z: 0 };
+  const pitch = { w: Math.cos(-dy * rad), x: Math.sin(-dy * rad), y: 0, z: 0 };
+  state.q = qnorm(qmul(pitch, qmul(yaw, state.q)));
+}
+
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(canvas.clientWidth * dpr);
+  canvas.height = Math.round(canvas.clientHeight * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function project(q, x, y, z, camZ, focal, cx, cy, R) {
+  const p = qrot(q, x, y, z);
+  const k = focal / (camZ - p[2]);
+  return { x: cx + p[0] * k * R, y: cy - p[1] * k * R, z: p[2], k };
+}
+
+function drawPoints(data, q, style, camZ, focal, cx, cy, R, limbZ, core, gain = 1) {
+  if (!data) return;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const depth = Math.max(0.05, 1 - limbZ);
+  const grow = Math.min(2.6, Math.max(0.75, Math.sqrt((focal / Math.max(0.045, camZ - 1)) / 1.35)));
+  const n = data.length / 4;
+  for (let i = 0; i < n; i += 1) {
+    const o = i * 4;
+    const p = project(q, data[o], data[o + 1], data[o + 2], camZ, focal, cx, cy, R);
+    if (p.z <= limbZ) continue;
+    if (p.x < -60 || p.y < -60 || p.x > w + 60 || p.y > h + 60) continue;
+    const bri = data[o + 3];
+    const limb = Math.min(1, (p.z - limbZ) / (depth * 0.42));
+    const alpha = (core ? 0.35 + bri * 0.65 : 0.22 + bri * 0.7) * (0.35 + 0.65 * limb) * gain;
+    const size = (core ? 1.15 + bri * 1.5 : 0.7 + bri * 1.05) * grow;
+    if (core && bri > 0.84) {
+      const s = (8 + bri * 12) * Math.min(1.7, grow);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.drawImage(sprite, p.x - s / 2, p.y - s / 2, s, s);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+    ctx.fillStyle = style(bri, alpha);
+    ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+  }
+}
+
+function drawEdges(q, camZ, focal, cx, cy, R, limbZ) {
+  const grow = Math.min(1.8, Math.max(1, Math.sqrt((focal / Math.max(0.045, camZ - 1)) / 1.35)));
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const line of state.edges) {
+    let drawing = false;
+    ctx.beginPath();
+    for (const [x, y, z] of line) {
+      const p = project(q, x, y, z, camZ, focal, cx, cy, R);
+      if (p.z <= limbZ + 0.02) {
+        drawing = false;
+        continue;
+      }
+      if (!drawing) {
+        ctx.moveTo(p.x, p.y);
+        drawing = true;
+      } else ctx.lineTo(p.x, p.y);
+    }
+    ctx.strokeStyle = "rgba(20, 14, 6, 0.55)";
+    ctx.lineWidth = 4.2 * grow;
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 236, 200, 0.95)";
+    ctx.lineWidth = 1.35 * grow;
+    ctx.stroke();
+  }
+}
+
+function frame() {
+  if (state.aim) {
+    const t = Math.min(1, Math.max(0, (performance.now() - state.aim.t0) / state.aim.dur));
+    const e = 1 - (1 - t) ** 3;
+    state.q = slerp(state.aim.from, state.aim.to, e);
+    if (t >= 1) state.aim = null;
+  } else if (!state.dragging && (Math.abs(state.velX) > 0.05 || Math.abs(state.velY) > 0.05)) {
+    applyDrag(state.velX, state.velY);
+    state.velX *= 0.9;
+    state.velY *= 0.9;
+  }
+  state.camZ += (state.camTarget - state.camZ) * 0.08;
+
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const dockH = dock.getBoundingClientRect().height;
+  const top = w < 800 ? 78 : 108;
+  const avail = Math.max(160, h - top - dockH - 28);
+  const fitR = Math.min(w * 0.34, avail * 0.5);
+  state.fitR = fitR;
+  const cx = w / 2;
+  const cy = top + avail * 0.48;
+  const camZ = state.camZ;
+  const { limbZ, radius } = limbOf(camZ);
+  const limb = radius * fitR;
+  const cover = Math.hypot(w, h);
+
+  ctx.fillStyle = "#07080a";
+  ctx.fillRect(0, 0, w, h);
+
+  if (limb * 0.88 < cover) {
+    const air = ctx.createRadialGradient(cx, cy, limb * 0.86, cx, cy, limb * 1.18);
+    air.addColorStop(0, "rgba(0,0,0,0)");
+    air.addColorStop(0.72, "rgba(150, 186, 196, 0.07)");
+    air.addColorStop(1, "rgba(150, 186, 196, 0)");
+    ctx.fillStyle = air;
+    ctx.beginPath();
+    ctx.arc(cx, cy, limb * 1.18, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const body = ctx.createRadialGradient(cx - limb * 0.28, cy - limb * 0.32, limb * 0.08, cx, cy, limb);
+  body.addColorStop(0, "#3a4a44");
+  body.addColorStop(0.38, "#1c2622");
+  body.addColorStop(0.78, "#101614");
+  body.addColorStop(1, "#070908");
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.arc(cx, cy, limb, 0, Math.PI * 2);
+  ctx.fill();
+
+  const q = state.q;
+  drawPoints(state.global, q, (bri, alpha) => `rgba(186, 214, 222, ${alpha})`, camZ, FOCAL, cx, cy, fitR, limbZ, false);
+  drawPoints(state.local, q, (bri, alpha) => `rgba(206, 226, 230, ${alpha})`, camZ, FOCAL, cx, cy, fitR, limbZ, false, 1.15);
+  drawPoints(state.hot, q, (bri, alpha) => bri > 0.8
+    ? `rgba(255, 236, 206, ${alpha})`
+    : `rgba(255, 176, 40, ${alpha})`, camZ, FOCAL, cx, cy, fitR, limbZ, true);
+  if (state.edges.length) drawEdges(q, camZ, FOCAL, cx, cy, fitR, limbZ);
+
+  requestAnimationFrame(frame);
+}
+
+function setPrefix(prefix, aimNow) {
+  state.prefix = Math.max(0, Math.min(32, prefix | 0));
+  state.base = align(state.base, state.prefix);
+  rebuild(aimNow);
+}
+
+buildGlobal();
+const rawPrefix = new URLSearchParams(location.search).get("p");
+const initial = rawPrefix === null ? NaN : Number(rawPrefix);
+if (Number.isInteger(initial) && initial >= 0 && initial <= 32) state.prefix = initial;
+state.base = align(0x80000000, state.prefix);
+rebuild(true);
+resize();
+requestAnimationFrame(frame);
+window.addEventListener("resize", resize);
+
+rangeInput.addEventListener("input", () => {
+  state.boost = 1;
+  setPrefix(Number(rangeInput.value), true);
+});
+prefixInput.addEventListener("change", () => {
+  const n = Math.max(0, Math.min(32, Math.trunc(Number(prefixInput.value))));
+  if (Number.isNaN(n)) return;
+  state.boost = 1;
+  setPrefix(n, true);
+});
+document.getElementById("presets").addEventListener("click", (event) => {
+  const button = event.target.closest(".preset");
+  if (!button) return;
+  state.boost = 1;
+  setPrefix(Number(button.dataset.prefix), true);
+});
+ipInput.addEventListener("change", () => {
+  const ip = parseIP(ipInput.value);
+  if (ip === null) {
+    ipInput.value = formatIP(state.base);
+    return;
+  }
+  state.base = align(ip, state.prefix);
+  rebuild(true);
+});
+document.getElementById("aim").addEventListener("click", () => {
+  state.boost = 1;
+  rebuild(true);
+});
+
+let lastX = 0;
+let lastY = 0;
+canvas.addEventListener("pointerdown", (event) => {
+  state.dragging = true;
+  state.aim = null;
+  state.velX = 0;
+  state.velY = 0;
+  lastX = event.clientX;
+  lastY = event.clientY;
+  canvas.classList.add("dragging");
+  try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* synthetic pointers */ }
+  hint.classList.add("gone");
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!state.dragging) return;
+  const dx = event.clientX - lastX;
+  const dy = event.clientY - lastY;
+  lastX = event.clientX;
+  lastY = event.clientY;
+  state.velX = dx;
+  state.velY = dy;
+  applyDrag(dx, dy);
+});
+function endDrag() {
+  state.dragging = false;
+  canvas.classList.remove("dragging");
+}
+canvas.addEventListener("pointerup", endDrag);
+canvas.addEventListener("pointercancel", endDrag);
+canvas.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  state.boost = Math.min(2.8, Math.max(0.35, state.boost * Math.exp(event.deltaY * 0.0011)));
+  updateCamera();
+}, { passive: false });
+canvas.addEventListener("dblclick", () => {
+  state.boost = 1;
+  rebuild(true);
+});
+</script>
+</body>
+</html>

@@ -51,6 +51,8 @@
     text-transform: uppercase;
     color: var(--amber-2);
   }
+  .kicker a { color: inherit; text-underline-offset: 3px; }
+  .kicker a:hover { color: var(--ink); }
 
   h1 {
     margin: 0;
@@ -515,7 +517,7 @@
 </head>
 <body>
   <main class="page">
-    <p class="kicker">IPv4 · маска подсети</p>
+    <p class="kicker">IPv4 · маска подсети · <a href="globe.html">объём сети</a></p>
     <h1>От /24 к адресу маски</h1>
     <p class="lede">Префикс говорит, сколько старших бит равны единице. Хвост заполняют нули, каждые восемь бит складываются в число от 0 до 255 — и маска выглядит как IP-адрес. В двоичной записи и в десятичной.</p>
 
