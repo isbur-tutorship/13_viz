@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Маска сети — от /24 к адресу</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..700&family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #10120f;
+    --ink: #f3efe4;
+    --muted: #b7b0a1;
+    --faint: #7d776c;
+    --line: rgba(243, 239, 228, 0.14);
+    --amber: #f0a202;
+    --amber-2: #ffd489;
+    --on-amber: #1c1303;
+    --zero: #c5d4da;
+    --zero-bg: #1b262b;
+    --serif: "Fraunces", "Iowan Old Style", Palatino, Georgia, serif;
+    --sans: "Outfit", "Avenir Next", "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", "Source Code Pro", ui-monospace, monospace;
+    --shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    color: var(--ink);
+    font-family: var(--sans);
+    background:
+      radial-gradient(900px 420px at 0% -10%, rgba(240, 162, 2, 0.13), transparent 55%),
+      radial-gradient(700px 380px at 100% 0%, rgba(140, 176, 186, 0.08), transparent 50%),
+      var(--bg);
+  }
+
+  .page {
+    width: min(1120px, calc(100% - 32px));
+    margin: 0 auto;
+    padding: 36px 0 72px;
+  }
+
+  .kicker {
+    margin: 0 0 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--amber-2);
+  }
+
+  h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-weight: 560;
+    font-size: clamp(36px, 5vw, 64px);
+    letter-spacing: -0.03em;
+    line-height: 0.95;
+    font-variation-settings: "opsz" 80, "SOFT" 30, "wght" 560;
+  }
+
+  .lede {
+    max-width: 62ch;
+    margin: 14px 0 0;
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1.45;
+  }
+
+  .control {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 28px;
+    align-items: center;
+    margin-top: 32px;
+  }
+
+  .readout {
+    display: flex;
+    align-items: baseline;
+    grid-row: span 2;
+  }
+
+  .slash, .prefix-input {
+    font-family: var(--serif);
+    font-weight: 560;
+    font-size: clamp(84px, 12vw, 132px);
+    line-height: 0.8;
+    letter-spacing: -0.04em;
+    font-variation-settings: "opsz" 144, "SOFT" 20, "wght" 560;
+  }
+
+  .slash { color: var(--amber); }
+
+  .prefix-input {
+    width: 2.15ch;
+    padding: 0;
+    border: 0;
+    color: var(--ink);
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .prefix-input:focus { outline: none; }
+  .prefix-input:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 6px;
+    border-radius: 8px;
+  }
+  .prefix-input::-webkit-outer-spin-button,
+  .prefix-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .prefix-input { -moz-appearance: textfield; appearance: textfield; }
+
+  .slider-wrap { padding-top: 18px; }
+  .range {
+    --p: 75%;
+    width: 100%;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+  }
+  .range:focus { outline: none; }
+  .range:focus-visible { outline: 2px solid var(--amber); outline-offset: 6px; }
+  .range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--amber) var(--p), rgba(243,239,228,0.16) var(--p));
+  }
+  .range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 22px;
+    height: 22px;
+    margin-top: -9px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 4px solid var(--amber);
+    box-shadow: 0 0 0 6px rgba(240, 162, 2, 0.15);
+  }
+  .range::-moz-range-track {
+    height: 4px;
+    border: 0;
+    border-radius: 99px;
+    background: rgba(243,239,228,0.16);
+  }
+  .range::-moz-range-progress {
+    height: 4px;
+    border-radius: 99px;
+    background: var(--amber);
+  }
+  .range::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 4px solid var(--amber);
+    border-radius: 50%;
+    background: var(--ink);
+  }
+
+  .scale-ends, .presets, .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .scale-ends {
+    justify-content: space-between;
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--faint);
+  }
+
+  .presets { flex-wrap: wrap; grid-column: 2; }
+
+  button { font: inherit; cursor: pointer; }
+  .preset, .play {
+    border: 0;
+    border-radius: 999px;
+  }
+  .preset {
+    padding: 7px 11px;
+    color: var(--muted);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+  .preset:hover { color: var(--ink); }
+  .preset[aria-pressed="true"] {
+    background: var(--amber);
+    color: var(--on-amber);
+    box-shadow: none;
+  }
+  .preset:focus-visible, .play:focus-visible {
+    outline: 2px solid var(--amber-2);
+    outline-offset: 3px;
+  }
+
+  .actions {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+    gap: 16px;
+  }
+  .play {
+    padding: 12px 18px;
+    background: var(--amber);
+    color: var(--on-amber);
+    font-weight: 600;
+  }
+  .play:hover { background: var(--amber-2); }
+  .play[aria-pressed="true"] {
+    background: transparent;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .phase {
+    margin: 0;
+    min-height: 1.3em;
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  .flow {
+    display: grid;
+    grid-template-columns: auto 24px minmax(0, 1.4fr) 24px minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    margin: 28px 0 8px;
+    padding: 16px 18px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.025);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .flow-item { min-width: 0; }
+  .flow-k {
+    display: block;
+    margin-bottom: 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .flow-prefix, .flow-dec {
+    font-family: var(--serif);
+    font-size: clamp(28px, 4vw, 42px);
+    line-height: 1;
+    letter-spacing: -0.03em;
+  }
+  .flow-prefix { color: var(--amber-2); }
+  .flow-bin {
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: -0.04em;
+    white-space: nowrap;
+  }
+  .flow-dec { font-size: clamp(26px, 3vw, 40px); }
+  .arrow {
+    color: var(--faint);
+    font-size: 20px;
+    text-align: center;
+  }
+  .arrow::before { content: "→"; }
+  .flow.phase-prefix .flow-bin,
+  .flow.phase-prefix .flow-dec,
+  .flow.phase-bits .flow-dec { opacity: 0.28; }
+  .flow.phase-bits .flow-prefix,
+  .flow.phase-dec .flow-prefix,
+  .flow.phase-dec .flow-bin { opacity: 0.45; }
+
+  .stage { margin-top: 26px; }
+  .label {
+    margin: 0 0 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 2px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--faint);
+  }
+
+  .ribbon-wrap { position: relative; padding-top: 22px; }
+  .ribbon {
+    display: grid;
+    grid-template-columns: repeat(32, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .bit {
+    position: relative;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: clamp(11px, 1.15vw, 14px);
+    box-shadow: inset 0 0 0 1px rgba(243, 239, 228, 0.16);
+    color: transparent;
+    transition: background 90ms linear, color 90ms linear, opacity 160ms linear;
+    user-select: none;
+  }
+  .bit.one {
+    background: var(--amber);
+    color: var(--on-amber);
+    box-shadow: none;
+  }
+  .bit.zero {
+    background: var(--zero-bg);
+    color: var(--zero);
+    box-shadow: inset 0 0 0 1px rgba(197, 212, 218, 0.16);
+  }
+  .bit.cursor { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
+  .bit.dim { opacity: 0.28; }
+
+  .boundary {
+    position: absolute;
+    top: 22px;
+    bottom: -4px;
+    width: 0;
+    border-left: 2px solid var(--ink);
+    pointer-events: none;
+    z-index: 2;
+    transition: left 160ms ease;
+  }
+  .boundary .flag {
+    position: absolute;
+    bottom: calc(100% + 3px);
+    left: 6px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: #141612;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .boundary.flip .flag { left: auto; right: 6px; }
+
+  .legend {
+    display: flex;
+    gap: 18px;
+    margin: 12px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 2px;
+    vertical-align: -1px;
+  }
+  .swatch.one { background: var(--amber); }
+  .swatch.zero { background: var(--zero-bg); box-shadow: inset 0 0 0 1px rgba(197,212,218,0.4); }
+
+  .octets {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-top: 22px;
+  }
+  .octet {
+    padding: 12px 12px 14px;
+    border-radius: 16px;
+    background: rgba(255,255,255,0.025);
+    box-shadow: inset 0 0 0 1px var(--line);
+    min-width: 0;
+  }
+  .octet.hot { box-shadow: inset 0 0 0 1px rgba(240, 162, 2, 0.7); }
+  .octet header {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    color: var(--faint);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  .mini {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .mini .bit { font-size: clamp(12px, 1.6vw, 16px); border-radius: 3px; }
+  .weights {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 3px;
+    margin-top: 5px;
+  }
+  .weights span {
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: -0.04em;
+    color: transparent;
+  }
+  .weights span.on { color: var(--amber-2); }
+  .weights span.off { color: var(--faint); }
+  .eq {
+    min-height: 2.6em;
+    margin: 10px 0 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--muted);
+  }
+  .total {
+    margin: 4px 0 0;
+    font-family: var(--serif);
+    font-size: 40px;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .total.full { color: var(--amber-2); }
+  .total.empty { color: #8ea0a6; }
+  .total.mixed { color: var(--ink); }
+  .total.wait { color: transparent; }
+
+  .result {
+    display: grid;
+    grid-template-columns: 1.1fr 1.4fr;
+    gap: 18px;
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+  .decimal, .binary-final, .as-int {
+    margin: 0;
+  }
+  .decimal {
+    font-family: var(--serif);
+    font-size: clamp(36px, 5vw, 60px);
+    letter-spacing: -0.035em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .decimal .dot, .binary-final .sep, .flow-dec .dot { color: var(--faint); }
+  .binary-final {
+    font-family: var(--mono);
+    font-size: clamp(14px, 1.7vw, 18px);
+    line-height: 1.4;
+    word-break: break-all;
+  }
+  .b.one { color: var(--amber-2); }
+  .b.zero { color: var(--zero); }
+  .b.unk { color: var(--faint); }
+  .as-int {
+    margin-top: 8px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+  .note {
+    max-width: 78ch;
+    margin: 18px 0 0;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0,0,0,0);
+    border: 0;
+  }
+
+  @media (max-width: 980px) {
+    .octets { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 720px) {
+    .control { grid-template-columns: 1fr; }
+    .readout { grid-row: auto; }
+    .presets, .actions { grid-column: auto; }
+    .flow { grid-template-columns: 1fr; gap: 2px; }
+    .flow-bin { white-space: normal; word-break: break-all; }
+    .arrow { justify-self: start; }
+    .arrow::before { content: "↓"; }
+    .result { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .page { width: min(100% - 20px, 1120px); padding-top: 22px; }
+    .octets, .result { grid-template-columns: 1fr; }
+    .groups { display: none; }
+    .ribbon { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+    .bit { aspect-ratio: 1.15; font-size: 13px; }
+    .boundary { display: none; }
+    .bit.split { margin: 0 0 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <main class="page">
+    <p class="kicker">IPv4 · маска подсети</p>
+    <h1>От /24 к адресу маски</h1>
+    <p class="lede">Префикс говорит, сколько старших бит равны единице. Хвост заполняют нули, каждые восемь бит складываются в число от 0 до 255 — и маска выглядит как IP-адрес. В двоичной записи и в десятичной.</p>
+
+    <section class="control" aria-label="Длина префикса">
+      <label class="readout">
+        <span class="slash">/</span>
+        <input id="prefix" class="prefix-input" type="number" min="0" max="32" value="24" inputmode="numeric" aria-label="Длина префикса">
+      </label>
+      <div class="slider-wrap">
+        <input id="range" class="range" type="range" min="0" max="32" value="24" aria-label="Длина префикса, от 0 до 32">
+        <div class="scale-ends"><span>/0</span><span>/32</span></div>
+      </div>
+      <div class="presets" id="presets">
+        <button class="preset" type="button" data-prefix="8">/8</button>
+        <button class="preset" type="button" data-prefix="16">/16</button>
+        <button class="preset" type="button" data-prefix="24">/24</button>
+        <button class="preset" type="button" data-prefix="25">/25</button>
+        <button class="preset" type="button" data-prefix="26">/26</button>
+        <button class="preset" type="button" data-prefix="30">/30</button>
+        <button class="preset" type="button" data-prefix="32">/32</button>
+      </div>
+      <div class="actions">
+        <button class="play" id="play" type="button">Проиграть переход</button>
+        <p class="phase" id="phase" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="flow phase-all" id="flow" aria-label="Три формы одной маски">
+      <div class="flow-item">
+        <span class="flow-k">Префикс</span>
+        <div class="flow-prefix" id="flow-prefix">/24</div>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="flow-item">
+        <span class="flow-k">32 бита</span>
+        <div class="flow-bin" id="flow-bin"></div>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="flow-item">
+        <span class="flow-k">Четыре октета</span>
+        <div class="flow-dec" id="flow-dec"></div>
+      </div>
+    </section>
+
+    <section class="stage" aria-label="Биты маски">
+      <p class="label">Тридцать два бита слева направо</p>
+      <div class="groups" aria-hidden="true">
+        <span>биты 1–8</span>
+        <span>9–16</span>
+        <span>17–24</span>
+        <span>25–32</span>
+      </div>
+      <div class="ribbon-wrap" id="ribbon-wrap">
+        <div class="ribbon" id="ribbon"></div>
+        <div class="boundary" id="boundary"><span class="flag" id="flag">/24</span></div>
+      </div>
+      <div class="legend">
+        <span><i class="swatch one"></i>единица, бит сети</span>
+        <span><i class="swatch zero"></i>ноль, бит хоста</span>
+      </div>
+    </section>
+
+    <section class="octets" id="octets" aria-label="Октеты и их веса"></section>
+
+    <section class="result" aria-label="Готовая маска">
+      <div>
+        <p class="label">Десятичная маска</p>
+        <p class="decimal" id="decimal"></p>
+      </div>
+      <div>
+        <p class="label">Двоичная маска</p>
+        <p class="binary-final" id="binary-final"></p>
+        <p class="as-int" id="as-int"></p>
+      </div>
+    </section>
+
+    <p class="note" id="note"></p>
+    <p class="sr" id="live" aria-live="polite"></p>
+  </main>
+
+<script>
+const WEIGHTS = [128, 64, 32, 16, 8, 4, 2, 1];
+const prefixInput = document.getElementById("prefix");
+const rangeInput = document.getElementById("range");
+const playButton = document.getElementById("play");
+const phaseEl = document.getElementById("phase");
+const flow = document.getElementById("flow");
+const ribbon = document.getElementById("ribbon");
+const octetsEl = document.getElementById("octets");
+const boundary = document.getElementById("boundary");
+const flag = document.getElementById("flag");
+
+const state = {
+  prefix: 24,
+  token: 0,
+  playing: false,
+  hover: null,
+  sumsThrough: 4,
+  shown: Array(32).fill(null)
+};
+
+const ribbonBits = [];
+const octetViews = [];
+
+function plural(n, one, few, many) {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return one;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return few;
+  return many;
+}
+
+function maskOf(prefix) {
+  return Array.from({ length: 32 }, (_, i) => (i < prefix ? 1 : 0));
+}
+
+function octetValue(bits8) {
+  return bits8.reduce((sum, bit, i) => sum + (bit ? WEIGHTS[i] : 0), 0);
+}
+
+function knownOctet(start) {
+  const slice = state.shown.slice(start, start + 8);
+  if (slice.some((bit) => bit === null)) return null;
+  return slice;
+}
+
+function uint32(bits) {
+  if (bits.some((bit) => bit === null)) return null;
+  return bits.reduce((n, bit) => (n * 2 + bit) >>> 0, 0);
+}
+
+function build() {
+  for (let i = 0; i < 32; i += 1) {
+    const el = document.createElement("span");
+    el.className = "bit";
+    el.dataset.index = String(i);
+    ribbon.appendChild(el);
+    ribbonBits.push(el);
+  }
+
+  for (let o = 0; o < 4; o += 1) {
+    const card = document.createElement("article");
+    card.className = "octet";
+    card.dataset.octet = String(o);
+    const from = o * 8 + 1;
+    const to = o * 8 + 8;
+    card.innerHTML = `
+      <header><span>Октет ${o + 1}</span><span>биты ${from}–${to}</span></header>
+      <div class="mini"></div>
+      <div class="weights"></div>
+      <p class="eq"></p>
+      <p class="total wait">000</p>
+    `;
+    const mini = [];
+    const weights = [];
+    const miniHost = card.querySelector(".mini");
+    const weightHost = card.querySelector(".weights");
+    for (let i = 0; i < 8; i += 1) {
+      const bit = document.createElement("span");
+      bit.className = "bit";
+      miniHost.appendChild(bit);
+      mini.push(bit);
+      const weight = document.createElement("span");
+      weight.textContent = String(WEIGHTS[i]);
+      weightHost.appendChild(weight);
+      weights.push(weight);
+    }
+    octetsEl.appendChild(card);
+    const view = {
+      card,
+      mini,
+      weights,
+      eq: card.querySelector(".eq"),
+      total: card.querySelector(".total")
+    };
+    octetViews.push(view);
+    card.addEventListener("pointerenter", () => {
+      if (state.playing) return;
+      state.hover = o;
+      paint();
+    });
+    card.addEventListener("pointerleave", () => {
+      if (state.hover !== o) return;
+      state.hover = null;
+      paint();
+    });
+  }
+}
+
+function tone(value) {
+  if (value === 255) return "full";
+  if (value === 0) return "empty";
+  return "mixed";
+}
+
+function paint() {
+  const prefix = state.prefix;
+  prefixInput.value = String(prefix);
+  rangeInput.value = String(prefix);
+  rangeInput.style.setProperty("--p", `${(prefix / 32) * 100}%`);
+  rangeInput.setAttribute("aria-valuetext", `/${prefix}`);
+  document.getElementById("flow-prefix").textContent = `/${prefix}`;
+  flag.textContent = `/${prefix}`;
+  document.querySelectorAll(".preset").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.prefix === String(prefix) ? "true" : "false");
+  });
+
+  for (let i = 0; i < 32; i += 1) {
+    const bit = state.shown[i];
+    const classes = ["bit"];
+    if (bit === 1) classes.push("one");
+    if (bit === 0) classes.push("zero");
+    if ((i + 1) % 8 === 0 && i !== 31) classes.push("split");
+    if (state.hover !== null && Math.floor(i / 8) !== state.hover) classes.push("dim");
+    const el = ribbonBits[i];
+    el.className = classes.join(" ");
+    el.textContent = bit === null ? "" : String(bit);
+    const weight = WEIGHTS[i % 8];
+    const role = bit === null ? "ещё не записан" : bit === 1 ? "единица" : "ноль";
+    el.title = `Бит ${i + 1}, вес ${weight}, ${role}`;
+    el.setAttribute("aria-label", el.title);
+  }
+
+  const binaryHtml = [];
+  const decimalParts = [];
+  for (let o = 0; o < 4; o += 1) {
+    const slice = knownOctet(o * 8);
+    const view = octetViews[o];
+    view.card.classList.toggle("hot", state.hover === o);
+    for (let i = 0; i < 8; i += 1) {
+      const bit = state.shown[o * 8 + i];
+      view.mini[i].className = `bit${bit === 1 ? " one" : ""}${bit === 0 ? " zero" : ""}`;
+      view.mini[i].textContent = bit === null ? "" : String(bit);
+      view.weights[i].className = bit === 1 ? "on" : bit === 0 ? "off" : "";
+    }
+    const reveal = slice && o < state.sumsThrough;
+    if (!reveal) {
+      view.eq.textContent = "";
+      view.total.textContent = "···";
+      view.total.className = "total wait";
+      decimalParts.push(`<span class="b unk">···</span>`);
+    } else {
+      const value = octetValue(slice);
+      const active = slice.map((bit, i) => (bit ? WEIGHTS[i] : null)).filter((n) => n !== null);
+      view.eq.textContent = active.length ? active.join(" + ") : "все веса выключены";
+      view.total.textContent = String(value);
+      view.total.className = `total ${tone(value)}`;
+      decimalParts.push(`<span class="${tone(value) === "full" ? "b one" : tone(value) === "empty" ? "b zero" : ""}">${value}</span>`);
+    }
+    for (let i = 0; i < 8; i += 1) {
+      const bit = state.shown[o * 8 + i];
+      const cls = bit === 1 ? "one" : bit === 0 ? "zero" : "unk";
+      const ch = bit === null ? "·" : String(bit);
+      binaryHtml.push(`<span class="b ${cls}">${ch}</span>`);
+    }
+    if (o < 3) binaryHtml.push(`<span class="sep">.</span>`);
+  }
+
+  const binary = binaryHtml.join("");
+  const decimal = decimalParts.join(`<span class="dot">.</span>`);
+  document.getElementById("flow-bin").innerHTML = binary;
+  document.getElementById("flow-dec").innerHTML = decimal;
+  document.getElementById("binary-final").innerHTML = binary;
+  document.getElementById("decimal").innerHTML = decimal;
+
+  const whole = uint32(state.shown);
+  const intEl = document.getElementById("as-int");
+  if (whole === null || state.sumsThrough < 4) {
+    intEl.textContent = "";
+  } else {
+    const formatted = new Intl.NumberFormat("ru-RU").format(whole);
+    intEl.textContent = `Как одно 32-битное число: ${formatted}`;
+  }
+
+  document.getElementById("note").textContent = explain(prefix);
+  placeBoundary();
+  const done = state.shown.every((bit) => bit !== null);
+  if (done && !state.playing) {
+    const decimals = [0, 1, 2, 3].map((o) => octetValue(state.shown.slice(o * 8, o * 8 + 8))).join(".");
+    document.getElementById("live").textContent = `Маска /${prefix} равна ${decimals}`;
+    document.title = `/${prefix} → ${decimals}`;
+  }
+}
+
+function explain(prefix) {
+  const zeros = 32 - prefix;
+  if (prefix === 0) {
+    return "Префикс /0 не закрепляет ни одного бита. Все 32 позиции остаются нулями, поэтому маска — 0.0.0.0.";
+  }
+  if (prefix === 32) {
+    return "Префикс /32 закрепляет адрес целиком. Все 32 бита — единицы, и каждый октет равен 128+64+32+16+8+4+2+1 = 255. Маска — 255.255.255.255.";
+  }
+  const full = Math.floor(prefix / 8);
+  const partial = prefix % 8;
+  const head = `Префикс /${prefix} ставит ${prefix} ${plural(prefix, "единицу", "единицы", "единиц")} подряд слева и ${zeros} ${plural(zeros, "ноль", "нуля", "нулей")} справа.`;
+  if (partial === 0) {
+    const lead = full === 1
+      ? "Граница проходит сразу после первого октета: он равен 255, остальные — 0."
+      : `Граница проходит ровно между октетами: первые ${full} равны 255, остальные — 0.`;
+    return `${head} ${lead}`;
+  }
+  const value = octetValue(maskOf(prefix).slice(full * 8, full * 8 + 8));
+  const piece = partial === 1
+    ? `в нём одна единица, её вес — ${value}`
+    : `в нём ${partial} ${plural(partial, "единица", "единицы", "единиц")}, их веса дают ${value}`;
+  return `${head} Граница режет октет ${full + 1}: ${piece}. Остальные октеты целиком равны 255 или 0.`;
+}
+
+function placeBoundary() {
+  const prefix = state.prefix;
+  boundary.classList.toggle("flip", prefix > 26);
+  const wrap = document.getElementById("ribbon-wrap");
+  if (window.matchMedia("(max-width: 640px)").matches) return;
+  if (prefix <= 0) {
+    boundary.style.left = "0px";
+    return;
+  }
+  const bit = ribbonBits[prefix - 1];
+  const left = bit.offsetLeft + bit.offsetWidth;
+  const max = wrap.clientWidth;
+  boundary.style.left = `${Math.min(left, max)}px`;
+}
+
+function setPhase(text, name) {
+  phaseEl.textContent = text;
+  flow.className = `flow phase-${name}`;
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function pause(ms, token) {
+  if (ms) await wait(ms);
+  return token === state.token;
+}
+
+async function play(token) {
+  state.playing = true;
+  state.hover = null;
+  state.sumsThrough = 0;
+  playButton.setAttribute("aria-pressed", "true");
+  playButton.textContent = "Остановить";
+  state.shown = Array(32).fill(null);
+  paint();
+
+  const prefix = state.prefix;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const step = motion ? 0 : 34;
+
+  setPhase(
+    prefix === 0
+      ? "Единиц нет — префикс /0"
+      : `Пишем ${prefix} ${plural(prefix, "единицу", "единицы", "единиц")} слева`,
+    "prefix"
+  );
+  for (let i = 0; i < prefix; i += 1) {
+    if (token !== state.token) return;
+    state.shown[i] = 1;
+    paint();
+    ribbonBits[i].classList.add("cursor");
+    if (!(await pause(step, token))) return;
+  }
+
+  if (token !== state.token) return;
+  const zeros = 32 - prefix;
+  setPhase(
+    zeros === 0
+      ? "Нулей не осталось — все 32 бита заняты"
+      : zeros === 1
+        ? "Последний бит — ноль"
+        : `Дальше ${zeros} ${plural(zeros, "ноль", "нуля", "нулей")} до конца строки`,
+    "bits"
+  );
+  for (let i = prefix; i < 32; i += 1) {
+    if (token !== state.token) return;
+    state.shown[i] = 0;
+    paint();
+    ribbonBits[i].classList.add("cursor");
+    if (!(await pause(step ? 22 : 0, token))) return;
+  }
+
+  if (token !== state.token) return;
+  ribbonBits.forEach((el) => el.classList.remove("cursor"));
+  setPhase("Каждые восемь бит складываются в число от 0 до 255", "dec");
+
+  if (motion) {
+    state.sumsThrough = 4;
+  } else {
+    for (let o = 0; o < 4; o += 1) {
+      if (token !== state.token) return;
+      const slice = state.shown.slice(o * 8, o * 8 + 8);
+      const view = octetViews[o];
+      let sum = 0;
+      const parts = [];
+      view.card.classList.add("hot");
+      for (let i = 0; i < 8; i += 1) {
+        if (!slice[i]) continue;
+        sum += WEIGHTS[i];
+        parts.push(WEIGHTS[i]);
+        view.eq.textContent = parts.join(" + ");
+        view.total.textContent = String(sum);
+        view.total.className = "total mixed";
+        if (!(await pause(65, token))) return;
+      }
+      state.sumsThrough = o + 1;
+      paint();
+      view.card.classList.add("hot");
+      if (!(await pause(110, token))) return;
+      view.card.classList.remove("hot");
+    }
+  }
+
+  if (token !== state.token) return;
+  finishPlay(prefix);
+}
+
+function finishPlay(prefix) {
+  state.playing = false;
+  playButton.setAttribute("aria-pressed", "false");
+  playButton.textContent = "Проиграть переход";
+  const decimals = [0, 1, 2, 3].map((o) => octetValue(state.shown.slice(o * 8, o * 8 + 8))).join(".");
+  setPhase(`/${prefix}  →  ${decimals}`, "all");
+  paint();
+}
+
+function showInstant(prefix) {
+  state.token += 1;
+  state.playing = false;
+  state.hover = null;
+  state.sumsThrough = 4;
+  state.prefix = prefix;
+  playButton.setAttribute("aria-pressed", "false");
+  playButton.textContent = "Проиграть переход";
+  state.shown = maskOf(prefix);
+  const decimals = [0, 1, 2, 3].map((o) => octetValue(state.shown.slice(o * 8, o * 8 + 8))).join(".");
+  setPhase(`/${prefix}  →  ${decimals}`, "all");
+  paint();
+}
+
+function startPlay() {
+  if (state.playing) {
+    showInstant(state.prefix);
+    return;
+  }
+  state.token += 1;
+  play(state.token);
+}
+
+playButton.addEventListener("click", startPlay);
+rangeInput.addEventListener("input", () => showInstant(Number(rangeInput.value)));
+prefixInput.addEventListener("input", () => {
+  if (prefixInput.value === "") return;
+  const n = Math.max(0, Math.min(32, Math.trunc(Number(prefixInput.value))));
+  if (Number.isNaN(n)) return;
+  showInstant(n);
+});
+document.getElementById("presets").addEventListener("click", (event) => {
+  const button = event.target.closest(".preset");
+  if (!button) return;
+  showInstant(Number(button.dataset.prefix));
+});
+window.addEventListener("resize", placeBoundary);
+
+build();
+if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  showInstant(24);
+} else {
+  state.prefix = 24;
+  startPlay();
+}
+</script>
+</body>
+</html>
