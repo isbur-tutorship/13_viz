@@ -561,7 +561,8 @@ const state = {
   localView: null,
   hot: null,
   edges: null,
-  pick: null
+  pick: null,
+  pickError: ""
 };
 
 const sprite = document.createElement("canvas");
@@ -763,6 +764,11 @@ function paintFacts() {
 }
 
 function paintPick() {
+  if (state.pickError) {
+    pickResult.className = "pick-result bad";
+    pickResult.textContent = state.pickError;
+    return;
+  }
   const pick = state.pick;
   const same = pick && state.base === pick.network && state.prefix === pick.prefix;
   if (!same) {
@@ -777,10 +783,11 @@ function paintPick() {
 function applyHostMask(aimNow) {
   const parsed = parseHostMask(hostmaskInput.value);
   if (parsed.error) {
-    pickResult.className = "pick-result bad";
-    pickResult.textContent = parsed.error;
+    state.pickError = parsed.error;
+    paintPick();
     return;
   }
+  state.pickError = "";
   hostmaskInput.value = `${formatIP(parsed.host)}/${formatIP(parsed.mask)}`;
   state.prefix = parsed.prefix;
   state.base = parsed.network;
@@ -1033,6 +1040,11 @@ ipInput.addEventListener("change", () => {
   rebuild(true);
 });
 document.getElementById("apply-net").addEventListener("click", () => applyHostMask(true));
+hostmaskInput.addEventListener("input", () => {
+  if (!state.pickError) return;
+  state.pickError = "";
+  paintPick();
+});
 hostmaskInput.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();

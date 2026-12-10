@@ -829,20 +829,23 @@ function paintCalc() {
   const host = parseIPv4(hostInput.value);
   const maskN = maskNumber(state.prefix);
   if (!maskDirty) maskInput.value = formatIPv4(maskN);
-  if (host !== null) {
-    const key = `${state.prefix}|${host}`;
-    if (key !== calcKey) {
-      calcKey = key;
-      renderCalc(host, maskN);
-    }
-  }
   const err = document.getElementById("calc-error");
   if (host === null) {
+    if (calcKey !== "") {
+      calcKey = "";
+      calcGrid.innerHTML = "";
+      document.getElementById("calc-live").textContent = "";
+    }
     err.textContent = hostInput.value.trim()
       ? "Адрес хоста — четыре числа от 0 до 255"
       : "Введите адрес хоста, например 192.168.1.37";
-  } else {
-    err.textContent = maskError;
+    return;
+  }
+  err.textContent = maskError;
+  const key = `${state.prefix}|${host}`;
+  if (key !== calcKey) {
+    calcKey = key;
+    renderCalc(host, maskN);
   }
 }
 
@@ -1191,8 +1194,10 @@ function finishPlay(prefix) {
 }
 
 function showInstant(prefix) {
-  maskError = "";
-  maskDirty = false;
+  if (prefix !== state.prefix) {
+    maskError = "";
+    maskDirty = false;
+  }
   state.token += 1;
   state.playing = false;
   state.hover = null;
