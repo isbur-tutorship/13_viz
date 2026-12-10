@@ -17,6 +17,7 @@
     --amber: #f0a202;
     --amber-2: #ffd489;
     --on-amber: #1c1303;
+    --bad: #ffb089;
     --serif: "Fraunces", Palatino, Georgia, serif;
     --sans: "Outfit", "Segoe UI", sans-serif;
     --mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -101,9 +102,9 @@
     left: 50%;
     bottom: 18px;
     transform: translateX(-50%);
-    width: min(980px, calc(100% - 20px));
+    width: min(1040px, calc(100% - 20px));
     display: grid;
-    grid-template-columns: auto minmax(180px, 1fr) minmax(220px, 280px);
+    grid-template-columns: auto minmax(150px, 1fr) minmax(300px, 360px);
     gap: 8px 18px;
     align-items: center;
     padding: 12px 14px 12px 16px;
@@ -191,7 +192,8 @@
     color: var(--faint);
   }
   .ip-input {
-    width: 9.5ch;
+    width: 16ch;
+    flex: 0 0 auto;
     padding: 4px 0;
     border: 0;
     border-bottom: 1px solid var(--line);
@@ -212,13 +214,57 @@
     position: fixed;
     z-index: 2;
     left: 22px;
-    bottom: 118px;
+    bottom: 236px;
     margin: 0;
+    max-width: 24ch;
     color: var(--faint);
     font-size: 13px;
     transition: opacity 400ms ease;
   }
   .hint.gone { opacity: 0; }
+  .net-pick {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    align-items: center;
+    margin-top: 2px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .pick-k {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  .hostmask-input {
+    width: 100%;
+    min-width: 0;
+    padding: 4px 0;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+  }
+  .hostmask-input::placeholder { color: rgba(138, 132, 120, 0.78); }
+  .hostmask-input:focus { outline: none; border-bottom-color: var(--amber); }
+  .pick-result {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .pick-result strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .pick-result .op { color: var(--amber-2); }
+  .pick-result.bad { color: var(--bad); }
   @media (max-width: 800px) {
     h1 { font-size: 34px; }
     .lede, .legend { display: none; }
@@ -229,6 +275,8 @@
     }
     .facts { grid-column: 1 / -1; }
     .hint { display: none; }
+    .net-pick { grid-template-columns: minmax(0, 1fr) auto; }
+    .pick-k, .pick-result { grid-column: 1 / -1; }
   }
   @media (prefers-reduced-motion: reduce) {
     .hint { transition: none; }
@@ -241,7 +289,7 @@
     <div>
       <p class="kicker">IPv4 · объём адресного пространства</p>
       <h1>Ночная сеть</h1>
-      <p class="lede">Все 2³² адреса уложены на шар так, чтобы соседние номера лежали рядом. Тёплое пятно — выбранная подсеть, его площадь и есть её доля во всей сети.</p>
+      <p class="lede">Все 2³² адреса уложены на шар так, чтобы соседние номера лежали рядом. Тёплое пятно — выбранная подсеть, его площадь и есть её доля во всей сети. Базовый адрес можно задать адресом хоста и маской целиком.</p>
       <div class="legend">
         <span><i class="swatch cold"></i>остальная сеть</span>
         <span><i class="swatch hot"></i>этот блок</span>
@@ -274,6 +322,12 @@
         <button class="aim" id="aim" type="button">К блоку</button>
       </div>
       <p class="meta" id="meta" aria-live="polite"></p>
+    </div>
+    <div class="net-pick">
+      <label class="pick-k" for="hostmask">хост / маска</label>
+      <input id="hostmask" class="hostmask-input" placeholder="192.168.1.37/255.255.255.0" spellcheck="false" autocomplete="off" aria-describedby="pick-result">
+      <button class="aim" id="apply-net" type="button">Найти сеть</button>
+      <p class="pick-result" id="pick-result" aria-live="polite"></p>
     </div>
   </section>
 <script>
@@ -425,6 +479,44 @@ function maskOf(prefix) {
   return (0xffffffff << shift) >>> 0;
 }
 
+function prefixOfMask(mask) {
+  const m = mask >>> 0;
+  let prefix = 0;
+  let seenZero = false;
+  for (let i = 31; i >= 0; i -= 1) {
+    if ((m >>> i) & 1) {
+      if (seenZero) return null;
+      prefix += 1;
+    } else {
+      seenZero = true;
+    }
+  }
+  return prefix;
+}
+
+function parseHostMask(text) {
+  const raw = text.trim().replace(/\s+/g, "");
+  if (!raw) return { error: "Напишите адрес хоста, слэш и маску: 192.168.1.37/255.255.255.0" };
+  const slash = raw.indexOf("/");
+  if (slash < 0) return { error: "Нужна маска через слэш: 192.168.1.37/255.255.255.0" };
+  const maskText = raw.slice(slash + 1);
+  if (/^\d{1,2}$/.test(maskText)) {
+    return { error: "Маска нужна целиком, четырьмя числами: 255.255.255.0, а не /24" };
+  }
+  const host = parseIP(raw.slice(0, slash));
+  const mask = parseIP(maskText);
+  if (host === null || mask === null) {
+    return { error: "И адрес, и маска — четыре числа от 0 до 255" };
+  }
+  const prefix = prefixOfMask(mask);
+  if (prefix === null) {
+    return { error: "Маска должна быть сплошной: единицы слева, нули справа" };
+  }
+  const network = (host & mask) >>> 0;
+  const broadcast = (network | ((~mask) >>> 0)) >>> 0;
+  return { host, mask, prefix, network, broadcast };
+}
+
 function plural(n, one, few, many) {
   const n10 = n % 10;
   const n100 = n % 100;
@@ -445,6 +537,8 @@ const ipInput = document.getElementById("ip");
 const metaEl = document.getElementById("meta");
 const hint = document.getElementById("hint");
 const dock = document.querySelector(".dock");
+const hostmaskInput = document.getElementById("hostmask");
+const pickResult = document.getElementById("pick-result");
 
 const CAM_FIT = 3.4;
 const FOCAL = (CAM_FIT - 1 / CAM_FIT) / Math.sqrt(1 - 1 / (CAM_FIT * CAM_FIT));
@@ -466,7 +560,8 @@ const state = {
   local: null,
   localView: null,
   hot: null,
-  edges: null
+  edges: null,
+  pick: null
 };
 
 const sprite = document.createElement("canvas");
@@ -664,6 +759,34 @@ function paintFacts() {
     button.setAttribute("aria-pressed", button.dataset.prefix === String(state.prefix) ? "true" : "false");
   });
   document.title = `/${state.prefix} · ${share}`;
+  paintPick();
+}
+
+function paintPick() {
+  const pick = state.pick;
+  const same = pick && state.base === pick.network && state.prefix === pick.prefix;
+  if (!same) {
+    pickResult.className = "pick-result";
+    pickResult.textContent = "Например 192.168.1.37/255.255.255.0 — сеть считается как адрес И маска.";
+    return;
+  }
+  pickResult.className = "pick-result";
+  pickResult.innerHTML = `${formatIP(pick.host)} <span class="op">И</span> ${formatIP(pick.mask)} → <strong>сеть ${formatIP(pick.network)}</strong> · широковещательный ${formatIP(pick.broadcast)}`;
+}
+
+function applyHostMask(aimNow) {
+  const parsed = parseHostMask(hostmaskInput.value);
+  if (parsed.error) {
+    pickResult.className = "pick-result bad";
+    pickResult.textContent = parsed.error;
+    return;
+  }
+  hostmaskInput.value = `${formatIP(parsed.host)}/${formatIP(parsed.mask)}`;
+  state.prefix = parsed.prefix;
+  state.base = parsed.network;
+  state.boost = 1;
+  state.pick = parsed;
+  rebuild(aimNow);
 }
 
 function blockCenter() {
@@ -908,6 +1031,12 @@ ipInput.addEventListener("change", () => {
   }
   state.base = align(ip, state.prefix);
   rebuild(true);
+});
+document.getElementById("apply-net").addEventListener("click", () => applyHostMask(true));
+hostmaskInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  applyHostMask(true);
 });
 document.getElementById("aim").addEventListener("click", () => {
   state.boost = 1;
