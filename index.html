@@ -461,6 +461,8 @@
   .b.one { color: var(--amber-2); }
   .b.zero { color: var(--zero); }
   .b.unk { color: var(--faint); }
+  .b.cleared { color: #7d8b92; }
+  .b.filled { color: var(--amber); }
   .as-int {
     margin-top: 8px;
     color: var(--muted);
@@ -485,6 +487,92 @@
     border: 0;
   }
 
+  .calc {
+    margin-top: 28px;
+    padding: 18px 18px 16px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.025);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .calc-inputs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    align-items: end;
+  }
+  .calc-field { display: grid; gap: 4px; }
+  .calc-field input {
+    width: 16ch;
+    padding: 2px 0 6px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 22px;
+  }
+  .calc-field input:focus { outline: none; border-bottom-color: var(--amber); }
+  .calc-field input:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 4px;
+    border-radius: 4px;
+  }
+  .calc-error {
+    flex-basis: 100%;
+    margin: 0;
+    min-height: 1.2em;
+    color: var(--amber-2);
+    font-size: 14px;
+  }
+  .calc-scroll { overflow-x: auto; margin-top: 6px; }
+  .calc-row {
+    display: grid;
+    grid-template-columns: 16.5em max-content max-content;
+    column-gap: 18px;
+    align-items: baseline;
+    padding: 3px 0;
+  }
+  .calc-row.is-answer {
+    margin-top: 2px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .calc-row.is-op { margin-top: 12px; }
+  .calc-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  .calc-name i {
+    display: inline-block;
+    min-width: 3.2em;
+    margin-right: 0.35em;
+    font-style: normal;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--amber);
+  }
+  .calc-bin {
+    font-family: var(--mono);
+    font-size: 15px;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .calc-dec {
+    font-family: var(--serif);
+    font-size: 28px;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .calc-dec.net { color: var(--amber-2); }
+  .calc-dec.wild { color: var(--muted); }
+  .calc-bin .sep, .calc-dec .dot { color: var(--faint); }
+  .calc-note { margin: 14px 0 0; }
+
   @media (max-width: 980px) {
     .octets { grid-template-columns: 1fr 1fr; }
   }
@@ -497,6 +585,8 @@
     .arrow { justify-self: start; }
     .arrow::before { content: "↓"; }
     .result { grid-template-columns: 1fr; }
+    .calc-row { grid-template-columns: 1fr; row-gap: 2px; }
+    .calc-dec { font-size: 24px; }
   }
   @media (max-width: 640px) {
     .page { width: min(100% - 20px, 1120px); padding-top: 22px; }
@@ -595,6 +685,27 @@
     </section>
 
     <p class="note" id="note"></p>
+
+    <section class="calc" id="calc" aria-label="Калькулятор адреса сети">
+      <p class="label">Калькулятор адреса сети</p>
+      <div class="calc-inputs">
+        <label class="calc-field">
+          <span class="flow-k">Адрес хоста</span>
+          <input id="host" value="192.168.1.37" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="Адрес хоста">
+        </label>
+        <label class="calc-field">
+          <span class="flow-k">Маска</span>
+          <input id="mask" value="255.255.255.0" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="Маска в полной десятичной форме">
+        </label>
+        <p class="calc-error" id="calc-error" role="status"></p>
+      </div>
+      <div class="calc-scroll">
+        <div id="calc-grid"></div>
+      </div>
+      <p class="calc-note">Где в маске единица, бит хоста остаётся в адресе сети. Где ноль — в адресе сети тоже ноль, а в широковещательном стоит единица: это адрес сети ИЛИ инверсия маски.</p>
+      <p class="sr" id="calc-live" aria-live="polite"></p>
+    </section>
+
     <p class="sr" id="live" aria-live="polite"></p>
   </main>
 
@@ -621,6 +732,143 @@ const state = {
 
 const ribbonBits = [];
 const octetViews = [];
+const hostInput = document.getElementById("host");
+const maskInput = document.getElementById("mask");
+const calcGrid = document.getElementById("calc-grid");
+let calcKey = "";
+let maskError = "";
+let maskDirty = false;
+
+function parseIPv4(text) {
+  const parts = text.trim().split(".");
+  if (parts.length !== 4) return null;
+  let n = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const v = Number(part);
+    if (v > 255) return null;
+    n = (n * 256 + v) >>> 0;
+  }
+  return n >>> 0;
+}
+
+function formatIPv4(n) {
+  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
+}
+
+function maskNumber(prefix) {
+  if (prefix <= 0) return 0;
+  if (prefix >= 32) return 0xffffffff;
+  return (0xffffffff << (32 - prefix)) >>> 0;
+}
+
+function prefixOfMask(mask) {
+  const m = mask >>> 0;
+  let prefix = 0;
+  let seenZero = false;
+  for (let i = 31; i >= 0; i -= 1) {
+    if ((m >>> i) & 1) {
+      if (seenZero) return null;
+      prefix += 1;
+    } else {
+      seenZero = true;
+    }
+  }
+  return prefix;
+}
+
+function bitsOf(n) {
+  const bits = new Array(32);
+  for (let i = 0; i < 32; i += 1) bits[i] = (n >>> (31 - i)) & 1;
+  return bits;
+}
+
+function binHtml(bits, maskBits, kind) {
+  let html = "";
+  for (let i = 0; i < 32; i += 1) {
+    const bit = bits[i];
+    const kept = maskBits[i] === 1;
+    let cls = bit ? "one" : "zero";
+    if (kind === "net" && !kept) cls = "cleared";
+    if (kind === "bcast" && !kept) cls = "filled";
+    if (kind === "wild" && bit === 1) cls = "filled";
+    html += `<span class="b ${cls}">${bit}</span>`;
+    if (i % 8 === 7 && i < 31) html += `<span class="sep">.</span>`;
+  }
+  return html;
+}
+
+function decHtml(n) {
+  return formatIPv4(n).split(".").map((part, i) => `${i ? '<span class="dot">.</span>' : ""}${part}`).join("");
+}
+
+function renderCalc(host, mask) {
+  const wild = (~mask) >>> 0;
+  const network = (host & mask) >>> 0;
+  const broadcast = (network | wild) >>> 0;
+  const maskBits = bitsOf(mask);
+  const rows = [
+    { op: "", name: "Хост", value: host, kind: "host" },
+    { op: "И", name: "Маска", value: mask, kind: "mask" },
+    { op: "=", name: "Сеть", value: network, kind: "net", answer: true },
+    { op: "ИЛИ", name: "Инверсия маски", value: wild, kind: "wild", opRow: true },
+    { op: "=", name: "Широковещательный", value: broadcast, kind: "bcast", answer: true }
+  ];
+  calcGrid.innerHTML = rows.map((row) => `
+    <div class="calc-row${row.answer ? " is-answer" : ""}${row.opRow ? " is-op" : ""}">
+      <span class="calc-name"><i>${row.op}</i>${row.op ? " " : ""}${row.name}</span>
+      <span class="calc-bin">${binHtml(bitsOf(row.value), maskBits, row.kind)}</span>
+      <span class="calc-dec ${row.kind}">${decHtml(row.value)}</span>
+    </div>
+  `).join("");
+  document.getElementById("calc-live").textContent =
+    `Сеть ${formatIPv4(network)}, широковещательный ${formatIPv4(broadcast)}`;
+}
+
+function paintCalc() {
+  const host = parseIPv4(hostInput.value);
+  const maskN = maskNumber(state.prefix);
+  if (!maskDirty) maskInput.value = formatIPv4(maskN);
+  const err = document.getElementById("calc-error");
+  if (host === null) {
+    if (calcKey !== "") {
+      calcKey = "";
+      calcGrid.innerHTML = "";
+      document.getElementById("calc-live").textContent = "";
+    }
+    err.textContent = hostInput.value.trim()
+      ? "Адрес хоста — четыре числа от 0 до 255"
+      : "Введите адрес хоста, например 192.168.1.37";
+    return;
+  }
+  err.textContent = maskError;
+  const key = `${state.prefix}|${host}`;
+  if (key !== calcKey) {
+    calcKey = key;
+    renderCalc(host, maskN);
+  }
+}
+
+function applyMaskText(text) {
+  const mask = parseIPv4(text);
+  if (mask === null) {
+    maskError = "Маска — четыре числа от 0 до 255";
+    paintCalc();
+    return;
+  }
+  const prefix = prefixOfMask(mask);
+  if (prefix === null) {
+    maskError = "Маска должна быть сплошной: единицы слева, нули справа";
+    paintCalc();
+    return;
+  }
+  maskError = "";
+  maskDirty = false;
+  maskInput.value = formatIPv4(mask);
+  calcKey = "";
+  if (prefix !== state.prefix) showInstant(prefix);
+  else paintCalc();
+}
 
 function plural(n, one, few, many) {
   const n10 = n % 10;
@@ -794,6 +1042,7 @@ function paint() {
 
   document.getElementById("note").textContent = explain(prefix);
   placeBoundary();
+  paintCalc();
   const done = state.shown.every((bit) => bit !== null);
   if (done && !state.playing) {
     const decimals = [0, 1, 2, 3].map((o) => octetValue(state.shown.slice(o * 8, o * 8 + 8))).join(".");
@@ -945,6 +1194,10 @@ function finishPlay(prefix) {
 }
 
 function showInstant(prefix) {
+  if (prefix !== state.prefix) {
+    maskError = "";
+    maskDirty = false;
+  }
   state.token += 1;
   state.playing = false;
   state.hover = null;
@@ -981,6 +1234,14 @@ document.getElementById("presets").addEventListener("click", (event) => {
   showInstant(Number(button.dataset.prefix));
 });
 window.addEventListener("resize", placeBoundary);
+hostInput.addEventListener("input", paintCalc);
+maskInput.addEventListener("input", () => { maskDirty = true; });
+maskInput.addEventListener("change", () => applyMaskText(maskInput.value));
+maskInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  applyMaskText(maskInput.value);
+});
 
 build();
 if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
